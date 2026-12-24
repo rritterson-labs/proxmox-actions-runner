@@ -2,7 +2,8 @@
 
 Temporary plan. Replace each item with links to the corresponding implementation, tests and operator documentation. Retire this file and its README link once those records cover the remaining decisions.
 
-- [ ] **Qualify upstream.** Record the [reviewed revisions](architecture.md) and licenses. Test an unmodified Linux controller against a fake API, then an isolated private resource pool. Verify allowed operations and denied access outside that pool. Keep all public CI on GitHub-hosted runners.
+- [ ] **Qualify upstream.** Record the [reviewed revisions](architecture.md) and licenses. Run the unmodified Linux controller against simulated APIs without live credentials. Record the requested operations for one job from demand through readiness, single-use registration and cleanup. Repeat with cancellation and failed delivery. Verify that neither path reuses a worker or leaks a registration.
+- [ ] **Isolated pool qualification.** After approval, verify allowed operations and denied access outside a disposable private pool. Check [guest readiness](architecture.md#guest-evidence-and-runner-readiness) before registering a worker. Keep all public CI on GitHub-hosted runners.
 - [ ] **Linux pilot.** Import an approved runner image, verify private networking and run one real JIT job. Exercise cancellations, duplicate notifications, delayed startup, lost controller connectivity and cleanup. Require unique disks and no cross-job marker, live registration or unaccounted VM after cleanup.
 - [ ] **Template and node recovery.** Test a failed canary, rollback, owner loss, controller restart, API timeout after successful clone and blocked cleanup with dependent clones. Confirm no duplicate jobs, no adoption of unrelated VMIDs and no promotion on unhealthy storage.
 - [ ] **Windows adapter.** Prove unattended first boot, atomic handoff and recovery via native service. Test PowerShell script parsing and a mocked integration suite without directory credentials.
