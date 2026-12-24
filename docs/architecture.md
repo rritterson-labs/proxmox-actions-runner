@@ -4,7 +4,7 @@ Status — proposal based on source review. Validate all platform assumptions wi
 
 ## Guest evidence and runner readiness
 
-The [image factory](https://github.com/rritterson-labs/proxmox-image-factory) demonstrated NoCloud provisioning on two linked Ubuntu Codex clones. Both rebooted automatically and had independent machine IDs and SSH host keys. This establishes a reference for guest initialization only. Keep interactive developer images out of the runner pool.
+The [image factory](https://github.com/rritterson-labs/proxmox-image-factory) demonstrated NoCloud provisioning on two linked Ubuntu Codex clones. Both rebooted automatically and had distinct machine IDs and Ed25519 SSH host fingerprints. This establishes a reference for guest initialization only. Keep interactive developer images out of the runner pool.
 
 For the first dedicated Linux guest, verify that cloud-init and any required reboot have finished, the watcher can accept a single configuration and no prior registration exists. Confirm clock synchronization before issuing short-lived credentials. If a private time policy applies, verify its time zone and selected source from inside the guest. Keep site values outside public images. Test isolation and cleanup independently before admitting work.
 
