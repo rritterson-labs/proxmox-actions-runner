@@ -1,4 +1,5 @@
 import base64
+import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -71,13 +72,28 @@ class Gate(unittest.TestCase):
         self.ready.write_bytes(b"other")
         self.assertFalse(self.consume())
 
-    def test_link(self):
-        self.path.symlink_to(self.ready)
+    def check_link(self, link):
+        target = self.state / "target"
+        target.write_bytes(gate.FIXTURE)
+        target.chmod(0o600)
+        link(target)
         self.assertFalse(self.consume())
+        self.assertEqual(target.read_bytes(), gate.FIXTURE)
+
+    def test_symlink(self):
+        self.check_link(self.path.symlink_to)
+
+    def test_hardlink(self):
+        self.check_link(self.path.hardlink_to)
 
     def test_permissions(self):
         self.deliver()
         self.path.chmod(0o644)
+        self.assertFalse(self.consume())
+
+    def test_executable(self):
+        self.deliver()
+        self.path.chmod(0o700)
         self.assertFalse(self.consume())
 
     def test_concurrent_delivery(self):
@@ -86,3 +102,24 @@ class Gate(unittest.TestCase):
             self.assertEqual(sum(pool.map(lambda _: self.consume(), range(32))), 1)
         self.assertFalse(self.path.exists())
         self.assertFalse(gate.eligible(self.inbox, self.state, **self.options))
+
+
+class ReadinessReport(unittest.TestCase):
+    def setUp(self):
+        self.expected = dict(instance_id="iid-probe", generation="test",
+                             boot_id="06c57cfb-38fc-4500-a180-d15853bfc3b8")
+        self.ready = dict(self.expected, version=1, state="ready")
+
+    def test_recheck(self):
+        self.assertTrue(gate.matches_lease(json.dumps(self.ready).encode(), self.expected))
+        for key, value in (("version", True), ("version", 2), ("generation", "old"),
+                           ("instance_id", "other"), ("boot_id", "new"),
+                           ("state", "spent"), ("state", "failed"), ("state", "starting")):
+            data = json.dumps(self.ready | {key: value}).encode()
+            self.assertFalse(gate.matches_lease(data, self.expected), key)
+
+    def test_incomplete_or_ambiguous(self):
+        good = json.dumps(self.ready).encode()
+        for data in (b"", b"null", good[:-1], good + good, b" " * 4096 + good,
+                     b'{"state":"spent",' + good[1:], b"\xff", b"{}"):
+            self.assertFalse(gate.matches_lease(data, self.expected))

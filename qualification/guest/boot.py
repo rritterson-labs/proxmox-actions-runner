@@ -1,10 +1,11 @@
 """Runs inside the isolated two-boot test overlay only."""
+import json
 from pathlib import Path
 from subprocess import check_output, run
 import sys
 import time
 
-from gate import FIXTURE, INBOX, READY, STATE, eligible
+from gate import FIXTURE, INBOX, READY, STATE, eligible, matches_lease
 
 
 def check(*args):
@@ -56,7 +57,12 @@ options = dict(cloud=True, network=True, watcher=True, reboot=False)
 require(not Path("/run/reboot-required").exists())
 require(not eligible(INBOX, STATE, clock=False, **options))
 require(eligible(INBOX, STATE, clock=True, **options))
-READY.write_bytes(Path("/proc/sys/kernel/random/boot_id").read_bytes())
+boot = Path("/proc/sys/kernel/random/boot_id").read_bytes()
+expected = dict(instance_id="iid-network-test", boot_id=boot.decode().strip(), generation="test")
+instance = check_output(["cloud-init", "query", "instance_id"], text=True, timeout=15).strip()
+report = dict(expected, instance_id=instance, version=1, state="ready")
+require(matches_lease(json.dumps(report).encode(), expected))
+READY.write_bytes(boot)
 
 events = Path("/var/lib/probe-results/events")
 tmp = INBOX / "jitconfig.env.tmp"

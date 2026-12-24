@@ -29,6 +29,28 @@ def invalid_constant(_):
     raise ValueError("non-JSON number")
 
 
+def unique_keys(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def matches_lease(data, expected):
+    """Model a pre-mint recheck against an already bound allocation."""
+    if len(data) > 4096 or set(expected) != {"instance_id", "generation", "boot_id"}:
+        return False
+    if not all(isinstance(v, str) and v for v in expected.values()):
+        return False
+    try:
+        report = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys,
+                            parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        return False
+    return (isinstance(report, dict) and type(report.get("version")) is int and
+            report == dict(expected, version=1, state="ready"))
+
+
 def valid(data):
     if len(data) > LIMIT:
         return False

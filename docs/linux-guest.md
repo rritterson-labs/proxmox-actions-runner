@@ -48,7 +48,7 @@ Bind the expected NoCloud instance ID to each new VM before power-on. The genera
 
 Run `python3 -B -m unittest discover -s qualification/guest -v` at the repository root. The [hosted workflow](../.github/workflows/linux-guest.yml) also uses the [pinned factory](https://github.com/rritterson-labs/proxmox-image-factory/tree/45a545149c7426d096f0104bfa0e1fdb568bb865) in a disposable checkout. It extends the network fixture before its second success marker and boots a signed Ubuntu input through a QEMU overlay with restricted networking. No artifact is published.
 
-The [probe](../qualification/guest/boot.py) runs after the fixture's synthetic upgrade and real reboot. It checks cloud-init, starts the path watcher, simulates both clock states, holds an incomplete write, then atomically delivers a fixed test object. A restricted account must record exactly one invocation. Forced replay must fail. The [model](../qualification/guest/gate.py) deliberately rejects all other payloads. Its claim tests local exclusion only. The probe uses local file operations and a stub worker.
+The [probe](../qualification/guest/boot.py) runs after the fixture's synthetic upgrade and real reboot. It checks cloud-init and the NoCloud instance ID, models a lease recheck using the current boot ID and a fixture generation, starts the path watcher, simulates both clock states, holds an incomplete write, then atomically delivers a fixed test object. A restricted account must record exactly one invocation. Forced replay must fail. The [model](../qualification/guest/gate.py) deliberately rejects all other payloads. Its claim tests local exclusion only. The probe uses local file operations and a stub worker.
 
 ## Remaining acceptance evidence
 
