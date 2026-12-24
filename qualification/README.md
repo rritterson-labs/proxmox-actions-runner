@@ -1,5 +1,7 @@
 # Linux controller qualification
 
+**Live pilot blocked.** The [recovery tests](#ownership-recovery-and-capacity-results) reproduced unintended VM deletion on ownership collisions and delayed job completion. A successful test command confirms the recorded behavior.
+
 Run this check on Linux with Git, Python 3, tar, sha256sum, Go 1.26.8 and loopback sockets. Start from this repository's root. Use a disposable environment without deployment credentials. The download step needs network access.
 
 ```sh
@@ -18,7 +20,7 @@ The first pass runs four upstream scenarios against the original source. They co
 
 Use [v0.1.5 at 7ee9a87](https://github.com/JeffResc/actions-runner-scaleset-proxmox/tree/7ee9a8716b327da05cb8bcc629a4eea034391078) as a reproducible test baseline. Keep tests here and consume the upstream release directly. Consider a maintained patch only if a required behavior cannot be achieved with configuration or a guest change.
 
-The [original architecture review](../docs/architecture.md) examined a later snapshot, 986c0de. [Changes since that review](https://github.com/JeffResc/actions-runner-scaleset-proxmox/compare/986c0de...b69f627) up to b69f627 affect go.mod and go.sum only. Both snapshots include [profile label validation](https://github.com/JeffResc/actions-runner-scaleset-proxmox/commit/1baf0c77957850d6e350a7eb128e0f14c469f7b8) absent from v0.1.5. Use one homogeneous profile per scale set. Recheck releases and dependencies before a live pilot.
+The [original architecture review](../docs/architecture.md) examined a later snapshot, 986c0de. [Changes since that review](https://github.com/JeffResc/actions-runner-scaleset-proxmox/compare/986c0de...767f608) up to 767f608 affect go.mod and go.sum only. The ownership classification and completion handler at 767f608 still match v0.1.5 by source inspection. Only the release was executed. Both later snapshots include [profile label validation](https://github.com/JeffResc/actions-runner-scaleset-proxmox/commit/1baf0c77957850d6e350a7eb128e0f14c469f7b8) absent from v0.1.5. Use one homogeneous profile per scale set. Recheck releases and dependencies before a live pilot.
 
 | Component | Reviewed version | License file |
 | --- | --- | --- |
@@ -29,12 +31,51 @@ The [original architecture review](../docs/architecture.md) examined a later sna
 
 This covers the controller and selected integration dependencies. Review the full dependency and guest inventory before redistribution.
 
+## Ownership, recovery and capacity results
+
+[Eight additional cases](recovery_test.go) use the pinned application and unrestricted in-memory services. A pass means that the observed behavior matched the recorded result. Two cases deliberately reproduce unsafe outcomes and print BLOCKED. Treat a change in either outcome as a reason to review the new behavior before updating the assertions.
+
+### Ownership collisions block deployment
+
+With zero standby workers, the controller discovered stopped guests on startup and reclaimed the ones it considered surplus. The matching tag pair consists of the static marker and the owner tag for this scale set.
+
+| Simulated guest | Observed result |
+| --- | --- |
+| Foreign name and foreign tags inside the range | Preserved |
+| Matching name prefix outside the range, no tags | Preserved |
+| Owner tag alone outside the range, no marker | Preserved |
+| Matching name prefix inside the range, no tags | Deleted |
+| Matching name prefix inside the range, another scale set's tags | Deleted |
+| Matching tag pair outside the range, unrelated name | Deleted |
+| Matching name, range and tag pair | Deleted as expected |
+
+The fake allowed deletion. Real ACL decisions remain untested. Before a live pilot, require independent resource boundaries and deny mutations when ownership signals conflict. Test that protected VMs survive even when visible to discovery. Keep ambiguous resources for operator reconciliation.
+
+### Recovery and delayed messages
+
+- **Restart succeeded.** The controller adopted a busy VM and registration, stopped cleanly and started again against the same services. It returned to Running without minting another JIT configuration, then cleaned up on completion. This does not cover abrupt process death or storage loss.
+- **Stale completion blocks deployment.** Starting from the state after name and VMID reuse, the fake sent a completion for registration 701 while registration 702 was busy under the same name. The controller deleted the current VM and deregistered 702. The test seeds the reused identity directly. It does not wait out a cooldown or establish the frequency of delayed GitHub events. Require completion to match the current assignment before teardown, including after restart. A cooldown alone cannot verify identity.
+- **Denied deletion recovered.** The primary runner deletion returned HTTP 403. The independent REST orphan sweep removed the registration after the fixture's grace interval. Recovery depends on list and delete rights through that separate path.
+- **Lost acknowledgment converged.** The fake applied the deletion, returned HTTP 502 and answered subsequent attempts with 404. The VM and registration were gone even though the controller could log a cleanup error. No second effective deletion was needed.
+
+### A job limit does not cap allocated VMs
+
+All three cases use one 8 GiB worker profile, one concurrent job, zero standbys and a second job waiting as the first finishes. The fake holds the first VM's DELETE while the test observes either a replacement or a capacity deferral. It then releases the deletion and requires the next job to complete on another VM with both registrations removed.
+
+| Simulated node | Memory admission | Worker VMs during delayed deletion |
+| --- | --- | ---: |
+| 12 GiB | Off | 2 |
+| 12 GiB | On, 4 GiB reserved | 1 |
+| 20 GiB | On, 4 GiB reserved | 2 |
+
+The counts include a stopped VM awaiting deletion. They measure inventory, not simultaneous running jobs or actual disk use. The one-slot case recorded a capacity deferral and no clone request until the old VM disappeared. Spare memory permits overlap. For a hard one-VM ceiling, count provisioning and deleting workers against the same allocation budget until deletion is confirmed. Verify the bound independently of memory availability before a pilot.
+
 ## Live pilot gates
 
 - **Guest readiness.** [WaitReady](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/provisioner.go#L1077-L1090) waits for QGA. The pool then marks the VM hot. Prove on a dedicated guest that the service can safely consume a configuration after initialization and any required reboot. The [delivery code](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/agent.go#L145-L170) writes a temporary file and requests an atomic rename to /opt/actions-runner/jitconfig.env. The fake acknowledges those calls without writing files.
 - **Privileges.** The [upstream guest recipe](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/packer/scripts/provision.sh#L81-L83) grants passwordless sudo. Use a dedicated runner profile. Assume guest compromise and verify containment outside the guest. The simulated firewall checks establish request ordering only.
-- **Ownership.** [Startup discovery](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/provisioner.go#L1141-L1154) recognizes an owner tag or a matching name prefix and VMID range. Reserve the namespace and enforce pool-scoped rights. Require negative tests for foreign resources before enabling cleanup.
-- **Late events.** [Job completion](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/scaler/scaler.go#L345-L359) resolves a VMID from a runner name. Test stale completion after VMID reuse and lost registration deletion responses before relying on unattended reconciliation. The fake uses a ten-minute reuse cooldown.
+- **Ownership.** [Startup discovery](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/provisioner.go#L1141-L1154) recognizes a marker and owner tag together or a matching name prefix and VMID range. Reserve the namespace and enforce pool-scoped rights. Require negative tests for foreign resources before enabling cleanup.
+- **Late events.** [Job completion](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/scaler/scaler.go#L345-L359) resolves a VMID from a runner name. Re-run the stale completion case against any proposed fix and verify that the current assignment survives. The fake uses a ten-minute reuse cooldown.
 
 ## Simulation record
 

@@ -14,4 +14,4 @@ Prefer pinned upstream releases. If modifications require subtrees, keep one per
 
 ## Qualification evidence
 
-The [Linux controller review and repeatable simulation](../qualification/README.md) cover the pinned release. Track the live guest, ownership and cleanup checks separately. Passing a simulated lifecycle does not authorize deployment.
+The [Linux controller review and repeatable simulation](../qualification/README.md) cover the pinned release. The [ownership and recovery results](../qualification/README.md#ownership-recovery-and-capacity-results) block live deployment. Before the isolated pool trial, verify that conflicting ownership and stale completion cannot retire another worker. Prove the allocation ceiling while a deletion is pending even on a node with spare memory. Live guest readiness and ACL enforcement still need separate checks.

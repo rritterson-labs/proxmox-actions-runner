@@ -46,7 +46,11 @@ def main():
         go(*tests, "-run", f"^TestE2E_({STOCK})$", "./test/e2e")
         shutil.copyfile(HERE / "fakegithub/events.go", src / "internal/testutil/fakegithub/qualification.go")
         shutil.copyfile(HERE / "lifecycle_test.go", src / "test/e2e/qualification_test.go")
-        go(*tests, "-run", "^Test(LinuxQualification|MintBinding|CloneMode)$", "-v", "./test/e2e")
+        shutil.copyfile(HERE / "recovery_test.go", src / "test/e2e/recovery_test.go")
+        go(*tests, "-run", "^Test(LinuxQualification|Qualification.*|MintBinding|CloneMode)$",
+           "-v", "./test/e2e")
+        print("Simulation complete. Live pilot BLOCKED on v0.1.5: ownership collisions "
+              "and stale completion reproduced. See qualification/README.md.")
 
 
 if __name__ == "__main__":
