@@ -3,7 +3,11 @@
 package e2e
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +20,60 @@ import (
 	"github.com/jeffresc/actions-runner-scaleset-proxmox/internal/testutil/fakeproxmox"
 	"github.com/stretchr/testify/require"
 )
+
+const finalPath = "/opt/actions-runner/jitconfig.env"
+const stagingPath = finalPath + ".tmp"
+
+// Validate the synthetic fakegithub payload, not a real GitHub JIT schema.
+func matchesMint(file, content, name string, id int) bool {
+	encoded, ok := strings.CutPrefix(content, "JIT_CONFIG='")
+	if !ok || file != stagingPath {
+		return false
+	}
+	encoded, ok = strings.CutSuffix(encoded, "'\n")
+	if !ok {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	var token struct {
+		ID   int    `json:"runner_id"`
+		Name string `json:"runner_name"`
+	}
+	return err == nil && json.Unmarshal(raw, &token) == nil && token.ID == id && token.Name == name
+}
+
+func linkedRequest(full json.RawMessage) bool {
+	// The pinned client can omit the false value.
+	switch string(full) {
+	case "", "0", "false":
+		return true
+	}
+	return false
+}
+
+func TestCloneMode(t *testing.T) {
+	require.True(t, linkedRequest(nil))
+	require.True(t, linkedRequest(json.RawMessage("0")))
+	require.False(t, linkedRequest(json.RawMessage("1")))
+	require.False(t, linkedRequest(json.RawMessage("true")))
+}
+
+func TestMintBinding(t *testing.T) {
+	content := "JIT_CONFIG='" + base64.StdEncoding.EncodeToString([]byte(`{"runner_id":42,"runner_name":"worker"}`)) + "'\n"
+	require.True(t, matchesMint(stagingPath, content, "worker", 42))
+	require.False(t, matchesMint(stagingPath, content, "worker", 43))
+	require.False(t, matchesMint(stagingPath, content, "other", 42))
+	require.False(t, matchesMint(finalPath, content, "worker", 42))
+	require.False(t, matchesMint(stagingPath, "", "worker", 42))
+}
+
+// Read the synthetic request without changing the fake handler's input.
+func deliveryBody(r *http.Request, target any) bool {
+	raw, err := io.ReadAll(r.Body)
+	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return err == nil && json.Unmarshal(raw, target) == nil
+}
 
 func TestLinuxQualification(t *testing.T) {
 	for _, outcome := range []string{"completed", "canceled", "write_failure"} {
@@ -32,7 +90,7 @@ func qualify(t *testing.T, outcome string) {
 	failure := outcome == "write_failure"
 
 	// Keep only method and path. Never log the JIT body, headers or query.
-	var firstWrite sync.Once
+	registered := map[int]bool{}
 	var lock sync.Mutex
 	var calls []string
 	snapshot := func() []string {
@@ -46,25 +104,47 @@ func qualify(t *testing.T, outcome string) {
 		lock.Lock()
 		calls = append(calls, r.Method+" "+path)
 		lock.Unlock()
+		if strings.HasSuffix(path, "/clone") {
+			var body struct{ Full json.RawMessage }
+			if !deliveryBody(r, &body) || !linkedRequest(body.Full) {
+				t.Error("expected linked clone request")
+			}
+		}
 		if strings.HasSuffix(path, "/agent/file-write") {
-			firstWrite.Do(func() {
-				// A mint alone does not populate the upstream fake's registration table.
-				// Model an offline runner even when the guest never gets its config.
+			var body struct{ File, Content string }
+			valid := false
+			if deliveryBody(r, &body) {
 				for _, vm := range pve.Snapshot() {
 					if path != fmt.Sprintf("/nodes/pve1/qemu/%d/agent/file-write", vm.VMID) {
 						continue
 					}
 					id, ok := gh.JITMintIDForRunner(vm.Name)
-					if ok && id == firstJITRunnerID {
+					if !ok || !matchesMint(body.File, body.Content, vm.Name, id) {
+						break
+					}
+					valid = true
+					// Minting alone does not populate the fake registration table.
+					lock.Lock()
+					if !registered[id] {
+						registered[id] = true
 						gh.SetRunner(fakegithub.Runner{ID: int64(id), Name: vm.Name, Status: "offline"})
-						if failure {
+						if failure && id == firstJITRunnerID {
 							pve.InjectFault(fakeproxmox.Fault{Kind: fakeproxmox.FaultJITInjectFail, VMID: vm.VMID})
 						}
-						return
 					}
+					lock.Unlock()
+					break
 				}
-				t.Error("write did not match the single minted registration")
-			})
+			}
+			if !valid {
+				t.Error("temporary write did not match the worker's JIT mint")
+			}
+		}
+		if strings.HasSuffix(path, "/agent/exec") {
+			var body struct{ Command []string }
+			if !deliveryBody(r, &body) || !slices.Equal(body.Command, []string{"mv", stagingPath, finalPath}) {
+				t.Error("unexpected guest command instead of atomic JIT rename")
+			}
 		}
 		original.ServeHTTP(w, r)
 	}))
@@ -109,6 +189,11 @@ func qualify(t *testing.T, outcome string) {
 		failed := failure && attempt == 0
 		if !failed {
 			wait(func() bool { return slices.Contains(snapshot(), "GET "+prefix+"/agent/exec-status") }, "no rename acknowledgment poll")
+			ordered := snapshot()
+			write := slices.Index(ordered, "POST "+prefix+"/agent/file-write")
+			rename := slices.Index(ordered, "POST "+prefix+"/agent/exec")
+			poll := slices.Index(ordered, "GET "+prefix+"/agent/exec-status")
+			require.True(t, write >= 0 && write < rename && rename < poll, "unexpected delivery sequence")
 			got, runner := awaitAssignedVM(t, h, name)
 			require.Equal(t, vmid, got)
 			minted, ok := gh.JITMintIDForRunner(runner)

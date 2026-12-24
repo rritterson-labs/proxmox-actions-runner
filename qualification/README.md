@@ -12,7 +12,7 @@ python3 qualification/run.py "$upstream"
 
 [run.py](run.py) exports the pinned Git object into a temporary directory, ignores working-tree edits, verifies the module cache and builds the controller before adding tests. It disables module downloads, uses a temporary home and passes a small environment allowlist to Go. This is not network isolation. The upstream test harness supplies fake credentials and loopback endpoints. Use a trusted checkout and cache. The source checkout and module cache remain after the run.
 
-The first pass runs four upstream scenarios against the original source. They cover standalone job completion, state transitions, firewall setup and persistent delivery failure. The second pass adds [our scenarios](lifecycle_test.go) and a [fake GitHub helper](fakegithub/events.go) to the temporary test tree. Both invoke the production application in process. No controller package is patched. No VM boots or real job executes.
+The first pass runs four upstream scenarios against the original source. They cover standalone job completion, state transitions, firewall setup and persistent delivery failure. The second pass adds [our scenarios](lifecycle_test.go) and a [fake GitHub helper](fakegithub/events.go) to the temporary test tree. Two negative-control tests also check rejection of full-clone flags and stale or malformed synthetic JIT payloads. Both lifecycle passes invoke the production application in process. No controller package is patched. No VM boots or real job executes.
 
 ## Review baseline
 
@@ -48,8 +48,17 @@ The listener sees one assigned job. The controller requests a linked clone, upda
 | Cancellation | A terminal canceled result after start produces the same cleanup. This does not exercise cancellation before assignment. |
 | Failed delivery | The first worker rejects file writes and never reaches guest exec. While demand remains, a new worker and JIT ID serve the retry. Both VMIDs and registrations disappear. |
 
-The fake stores an offline registration on the first write attempt so a failed delivery leaves a record that the controller must remove. The first VM is checked by ID even if replacement overlaps cleanup. Each test starts with a new fake and checks that only the base template remains. A simulated guest cannot establish real JIT consumption, disk cleanup or the absence of data across jobs.
+The recorder checks the clone mode, destination path and synthetic runner ID and name on each write. It validates the rename arguments and checks write, rename and status polling order before simulating online registration. The fake stores an offline registration on each worker’s first write attempt so a failed delivery leaves a record that the controller must remove. The first VM is checked by ID even if replacement overlaps cleanup. Each test starts with a new fake and checks that only the base template remains. A simulated guest cannot establish real JIT consumption, disk cleanup or the absence of data across jobs.
 
 A separate run with one hot standby and a concurrency limit of one requested another clone before the first VM was deleted. The repeatable scenarios use zero hot and warm standbys and one profile. In the failed-write run with zero standbys, the replacement clone request landed between shutdown and deletion of VM 10000. VM 10001 started after the deletion request. Measure peak allocations and enforce a separate resource bound before a limited pilot. A change to the fake server's statistics alone does not update the listener until a message carries the new values.
 
 On 2026-12-24 all four selected upstream scenarios and all three local scenarios passed. The failed-write scenario retired VM 10000 and registration 100001, then completed on VM 10001 with registration 100002. These identifiers belong to the test fixtures. The failure scenario deliberately produces a delivery error in the log.
+
+
+For additional coverage, these 11 upstream tests also passed on the pinned checkout. They exercise firewall denial, readiness failures, registration cleanup, orphan detection and out-of-order or duplicate messages. Run from a clean pinned checkout with the module cache populated and no live credentials.
+
+```sh
+GOPROXY=off GOWORK=off GOTOOLCHAIN=local go test -mod=readonly -count=1 -v \
+  -run 'Test(Destroy_OnRunnerOrphaned|Destroy_ProvFailure|Clone_FirewallFailure|Start_FirewallFailure|WaitReady_|ListOwnedVMs_StillWarns|HandleDesiredRunnerCount_PartialProvisionFailure|HandleJobCompleted_DuplicateDelivery|HandleJobCompleted_BeforeJobStarted)' \
+  ./internal/pool ./internal/provisioner ./internal/scaler
+```

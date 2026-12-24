@@ -46,7 +46,7 @@ def main():
         go(*tests, "-run", f"^TestE2E_({STOCK})$", "./test/e2e")
         shutil.copyfile(HERE / "fakegithub/events.go", src / "internal/testutil/fakegithub/qualification.go")
         shutil.copyfile(HERE / "lifecycle_test.go", src / "test/e2e/qualification_test.go")
-        go(*tests, "-run", "^TestLinuxQualification$", "-v", "./test/e2e")
+        go(*tests, "-run", "^Test(LinuxQualification|MintBinding|CloneMode)$", "-v", "./test/e2e")
 
 
 if __name__ == "__main__":
