@@ -2,13 +2,19 @@
 
 Status — proposal based on source review. Validate all platform assumptions with disposable guests before deployment.
 
+## Guest evidence and runner readiness
+
+The [image factory](https://github.com/rritterson-labs/proxmox-image-factory) demonstrated NoCloud provisioning on two linked Ubuntu Codex clones. Both rebooted automatically and had independent machine IDs and SSH host keys. This establishes a reference for guest initialization only. Keep interactive developer images out of the runner pool.
+
+For the first dedicated Linux guest, verify that cloud-init and any required reboot have finished, the watcher can accept a single configuration and no prior registration exists. Confirm clock synchronization before issuing short-lived credentials. If a private time policy applies, verify its time zone and selected source from inside the guest. Keep site values outside public images. Test isolation and cleanup independently before admitting work.
+
 ## Control and ownership
 
 Adopt [actions-runner-scaleset-proxmox at 986c0de](https://github.com/JeffResc/actions-runner-scaleset-proxmox/tree/986c0deb9a412f7856656a0756461dcd8cff939f) for the first Linux pilot. Its demand listener, pools, JIT registration and reconciliation already cover the common lifecycle. Keep the upstream Linux path unchanged as a regression baseline.
 
 | Component | Owns | Boundary |
 | --- | --- | --- |
-| [Image factory](https://github.com/rritterson/proxmox-image-factory/pull/1) | Versioned guest images, manifests and provenance | No cluster access. Use a dedicated runner profile without developer sessions or keys. |
+| [Image factory](https://github.com/rritterson-labs/proxmox-image-factory) | Versioned guest images, manifests and provenance | No cluster access. Use a dedicated runner profile without developer sessions or keys. |
 | Private deployment workflow | Verify approved releases, import to shared VM storage, test clones and promote a generation | Dedicated private management runner. Keep this independent so a broken worker fleet cannot block recovery. |
 | Controller | Long-poll GitHub, maintain capacity, deliver one registration per guest, reconcile and destroy owned guests | Start with one service instance per OS. Isolate state, VMID ranges, scale set names, credentials, metrics and limits. |
 | Guest bootstrap | Report readiness, consume a single JIT configuration and start a restricted worker | No GitHub App key, infrastructure token, directory membership or reusable credential. |

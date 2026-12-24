@@ -6,6 +6,6 @@ Proposed architecture for single-job GitHub Actions runners on Proxmox VE. Start
 
 - [Runner architecture](docs/architecture.md) covers scheduling, guest integration, trust boundaries and failure handling.
 - [Implementation plan](docs/workplan.md) tracks the first upstream pilot and the acceptance criteria for each platform.
-- [Proxmox Image Factory](https://github.com/rritterson/proxmox-image-factory) defines the complementary image and release contract.
+- [Proxmox Image Factory](https://github.com/rritterson-labs/proxmox-image-factory) defines the complementary image and release contract.
 
 Use GitHub-hosted runners for public contributions. Keep site-specific configuration and deployment credentials in the operator's private environment.
