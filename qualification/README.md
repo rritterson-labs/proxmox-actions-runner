@@ -1,0 +1,55 @@
+# Linux controller qualification
+
+Run this check on Linux with Git, Python 3, tar, sha256sum, Go 1.26.8 and loopback sockets. Start from this repository's root. Use a disposable environment without deployment credentials. The download step needs network access.
+
+```sh
+upstream=$(mktemp -d)
+git clone --no-checkout https://github.com/JeffResc/actions-runner-scaleset-proxmox.git "$upstream"
+git -C "$upstream" checkout --detach 7ee9a8716b327da05cb8bcc629a4eea034391078
+(cd "$upstream" && GOWORK=off GOTOOLCHAIN=local go mod download)
+python3 qualification/run.py "$upstream"
+```
+
+[run.py](run.py) exports the pinned Git object into a temporary directory, ignores working-tree edits, verifies the module cache and builds the controller before adding tests. It disables module downloads, uses a temporary home and passes a small environment allowlist to Go. This is not network isolation. The upstream test harness supplies fake credentials and loopback endpoints. Use a trusted checkout and cache. The source checkout and module cache remain after the run.
+
+The first pass runs four upstream scenarios against the original source. They cover standalone job completion, state transitions, firewall setup and persistent delivery failure. The second pass adds [our scenarios](lifecycle_test.go) and a [fake GitHub helper](fakegithub/events.go) to the temporary test tree. Both invoke the production application in process. No controller package is patched. No VM boots or real job executes.
+
+## Review baseline
+
+Use [v0.1.5 at 7ee9a87](https://github.com/JeffResc/actions-runner-scaleset-proxmox/tree/7ee9a8716b327da05cb8bcc629a4eea034391078) as a reproducible test baseline. Keep tests here and consume the upstream release directly. Consider a maintained patch only if a required behavior cannot be achieved with configuration or a guest change.
+
+The [original architecture review](../docs/architecture.md) examined a later snapshot, 986c0de. [Changes since that review](https://github.com/JeffResc/actions-runner-scaleset-proxmox/compare/986c0de...b69f627) up to b69f627 affect go.mod and go.sum only. Both snapshots include [profile label validation](https://github.com/JeffResc/actions-runner-scaleset-proxmox/commit/1baf0c77957850d6e350a7eb128e0f14c469f7b8) absent from v0.1.5. Use one homogeneous profile per scale set. Recheck releases and dependencies before a live pilot.
+
+| Component | Reviewed version | License file |
+| --- | --- | --- |
+| Controller | v0.1.5 | [GPL v3](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/LICENSE) |
+| GitHub scale set client | v0.4.0 | [MIT](https://github.com/actions/scaleset/blob/v0.4.0/LICENSE) |
+| Proxmox client | v0.8.1 | [Apache 2.0](https://github.com/luthermonson/go-proxmox/blob/v0.8.1/LICENSE) |
+| GitHub App authentication | v2.19.0 | [Apache 2.0](https://github.com/bradleyfalzon/ghinstallation/blob/v2.19.0/LICENSE) |
+
+This covers the controller and selected integration dependencies. Review the full dependency and guest inventory before redistribution.
+
+## Live pilot gates
+
+- **Guest readiness.** [WaitReady](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/provisioner.go#L1077-L1090) waits for QGA. The pool then marks the VM hot. Prove on a dedicated guest that the service can safely consume a configuration after initialization and any required reboot. The [delivery code](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/agent.go#L145-L170) writes a temporary file and requests an atomic rename to /opt/actions-runner/jitconfig.env. The fake acknowledges those calls without writing files.
+- **Privileges.** The [upstream guest recipe](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/packer/scripts/provision.sh#L81-L83) grants passwordless sudo. Use a dedicated runner profile. Assume guest compromise and verify containment outside the guest. The simulated firewall checks establish request ordering only.
+- **Ownership.** [Startup discovery](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/provisioner/provisioner.go#L1141-L1154) recognizes an owner tag or a matching name prefix and VMID range. Reserve the namespace and enforce pool-scoped rights. Require negative tests for foreign resources before enabling cleanup.
+- **Late events.** [Job completion](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/7ee9a8716b327da05cb8bcc629a4eea034391078/internal/scaler/scaler.go#L345-L359) resolves a VMID from a runner name. Test stale completion after VMID reuse and lost registration deletion responses before relying on unattended reconciliation. The fake uses a ten-minute reuse cooldown.
+
+## Simulation record
+
+On Linux amd64 with Go 1.26.8, repeated builds from the pinned source produced SHA-256 `37ee23256da769e0cb67899ce05e6a4aa9736024d9371fa873f1a5a1e1840726`. This is a local build fingerprint, not an upstream attestation.
+
+The listener sees one assigned job. The controller requests a linked clone, updates its configuration, adds the security group and enables the firewall before first start. It probes the guest agent, requests one just-in-time (JIT) configuration and tries to write it. Successful delivery proceeds through guest exec and status polling. The fake then models registration and job start. Cleanup requests shutdown and VM deletion and removes the registration.
+
+| Scenario | Required evidence |
+| --- | --- |
+| Completion | One worker enters Running. Completion removes that exact VM and registration. |
+| Cancellation | A terminal canceled result after start produces the same cleanup. This does not exercise cancellation before assignment. |
+| Failed delivery | The first worker rejects file writes and never reaches guest exec. While demand remains, a new worker and JIT ID serve the retry. Both VMIDs and registrations disappear. |
+
+The fake stores an offline registration on the first write attempt so a failed delivery leaves a record that the controller must remove. The first VM is checked by ID even if replacement overlaps cleanup. Each test starts with a new fake and checks that only the base template remains. A simulated guest cannot establish real JIT consumption, disk cleanup or the absence of data across jobs.
+
+A separate run with one hot standby and a concurrency limit of one requested another clone before the first VM was deleted. The repeatable scenarios use zero hot and warm standbys and one profile. In the failed-write run with zero standbys, the replacement clone request landed between shutdown and deletion of VM 10000. VM 10001 started after the deletion request. Measure peak allocations and enforce a separate resource bound before a limited pilot. A change to the fake server's statistics alone does not update the listener until a message carries the new values.
+
+On 2026-12-24 all four selected upstream scenarios and all three local scenarios passed. The failed-write scenario retired VM 10000 and registration 100001, then completed on VM 10001 with registration 100002. These identifiers belong to the test fixtures. The failure scenario deliberately produces a delivery error in the log.

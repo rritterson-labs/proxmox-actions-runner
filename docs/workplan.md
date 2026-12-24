@@ -11,3 +11,7 @@ Temporary plan. Replace each item with links to the corresponding implementation
 - [ ] **Upstream review.** Propose weekly change detection and separate review PRs for the autoscaler and the hardened macOS fork. Review original macOS upstream changes in the hardened fork first. Never auto-merge or auto-deploy. Re-run readiness, isolation, signature, cleanup and rollback tests. Remove local changes when upstream covers them.
 
 Prefer pinned upstream releases. If modifications require subtrees, keep one per project and record source SHA, tree digest, license and local diff. Verify the macOS installer against a separate checkout of its approved commit because its [installer](https://github.com/rritterson/osx-proxmox-next/blob/b5509bf9334fdc8ed3e3724932fd1477fd69dd24/install.sh) verifies Git HEAD and archives the tree. A parent repository commit does not identify the original release.
+
+## Qualification evidence
+
+The [Linux controller review and repeatable simulation](../qualification/README.md) cover the pinned release. Track the live guest, ownership and cleanup checks separately. Passing a simulated lifecycle does not authorize deployment.
