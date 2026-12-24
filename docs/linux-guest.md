@@ -13,6 +13,12 @@ Compared [upstream 767f608](https://github.com/JeffResc/actions-runner-scaleset-
 | [WaitReady](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/provisioner/provisioner.go#L1082) waits for QEMU guest agent (QGA). [The pool](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/pool/manager.go#L2536) uses that result for boot readiness. | QGA can answer during initialization. Require a second check before admission and again before issuing credentials, including restart and adoption paths. |
 | [Delivery](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/provisioner/agent.go#L115) checks ownership, writes a temporary file through QGA and waits for guest mv. ReadJITConfig exists but has no production caller in this revision. | Rename completion proves delivery only. A lost response, interrupted write or missing file after consumption cannot authorize reuse. |
 
+### Controller integration blockers
+
+- [Adoption](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/pool/manager.go#L1334) can mark a running guest hot when no registration is found. Require fresh lease evidence before recovery. With no reliable assignment history, retire a positively owned idle guest and reconcile any active job before cleanup.
+- [The scaler](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/scaler/scaler.go#L646) can repeat injection after a transient acknowledgment error. The [HTTP transport](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/provisioner/provisioner.go#L361) can also retry requests. Prevent replay of mutating requests at both layers. Test a successful rename followed by a lost reply. Require exactly one write and one rename, no second mint, registration cleanup and guest retirement.
+- [Command polling](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/c457823/internal/provisioner/agent.go#L200) defaults an absent exit code to zero. Require a positive PID and an explicit normal exit with code zero. Exercise missing status, signal termination and timeout as ambiguous outcomes.
+
 ## Build requirements
 
 - Build a separate signed-input profile using q35, OVMF with a fresh variable disk, VirtIO SCSI, an expandable 32 GiB disk, NoCloud and QGA. Keep the base powered off and test disposable overlays. Record input digest, profile revision, kernel, runner version, archive SHA-256 and output digest. Check runner dependencies and version offline. Refresh the generation through reviewed rebuilds.
@@ -27,6 +33,16 @@ Compared [upstream 767f608](https://github.com/JeffResc/actions-runner-scaleset-
 4. Reserve the assignment externally before delivery. Use a root-only 0700 inbox at `/opt/actions-runner`. Write one ASCII line `JIT_CONFIG='<base64>'` followed by LF to `jitconfig.env.tmp`, then rename to `jitconfig.env` within that directory. Verify the real QGA creation mode and enforce 0600 before publication. The current fork requests mv without chmod. This compatibility check is outstanding. Reject links, unexpected owners, extra lines, empty or invalid JSON objects and envelopes over 60 KiB. Never source shell input or log payloads.
 5. Before starting work, revoke readiness and durably claim the guest once. Bind the claim to the boot and assignment. Delete staged credentials after reading. Pass the payload to one restricted runner process without shell evaluation or reusable environment files. Check process, diagnostic and journal exposure during qualification. Preserve spent state across service restarts and reboots. After any ambiguous delivery, loss of controller state or unexpected reboot, retire the guest. Never infer freshness from an empty inbox.
 6. On exit, failure, timeout or cancellation, stop the watcher, request shutdown and reconcile the registration externally. Confirm deletion of owned disks and VM before releasing the allocation. Keep conflicting ownership quarantined for operator review. Guest shutdown cannot substitute for external cleanup.
+
+## Proposed readiness interface v1
+
+Use QGA guest-exec with the fixed argument vector `["/usr/local/libexec/runner-ready", "--json"]`. The image owns this executable. It accepts no guest paths or payloads. A successful probe must return a single complete UTF-8 JSON object on stdout, at most 4 KiB. Reject duplicate keys, extra output, truncation and unknown versions. No free-form diagnostic text in status.
+
+```json
+{"version":1,"state":"ready","instance_id":"iid-example","boot_id":"06c57cfb-38fc-4500-a180-d15853bfc3b8","generation":"ubuntu-amd64-example"}
+```
+
+Bind the expected NoCloud instance ID to each new VM before power-on. The generation is a build identifier mapped to a promoted digest outside the image. Bind the kernel boot UUID on the first successful ready check. Recheck under the same allocation before mint and handoff. Only `ready` authorizes admission. Poll `starting` within the original deadline. Treat `spent` or `failed` as terminal. Treat identity changes after readiness as a lost lease. Keep the protocol separate from the inert fixture, which makes no QGA calls.
 
 ## Reproduce the inert proof
 

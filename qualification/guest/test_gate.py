@@ -1,3 +1,4 @@
+import base64
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -44,6 +45,15 @@ class Gate(unittest.TestCase):
                     b"JIT_CONFIG='bnVsbA=='\n", b"JIT_CONFIG='W10='\n",
                     b"JIT_CONFIG='$(id)'\n", b"x" * (gate.LIMIT + 1)):
             self.assertFalse(gate.valid(bad))
+
+    def test_json_and_size(self):
+        def envelope(value):
+            return b"JIT_CONFIG='" + base64.b64encode(b'{"a":' + value + b'}') + b"'\n"
+
+        for value in (b"NaN", b"Infinity", b"-Infinity"):
+            self.assertFalse(gate.valid(envelope(value)))
+        self.assertTrue(gate.valid(envelope(b'"' + b"x" * 45000 + b'"')))
+        self.assertFalse(gate.valid(envelope(b'"' + b"x" * 47000 + b'"')))
 
     def test_failure_spends_claim(self):
         self.deliver(b"bad")

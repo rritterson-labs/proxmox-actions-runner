@@ -25,6 +25,10 @@ def eligible(inbox, state, *, cloud, clock, network, watcher, reboot):
     return not present(state / "claimed") and not any(inbox.iterdir())
 
 
+def invalid_constant(_):
+    raise ValueError("non-JSON number")
+
+
 def valid(data):
     if len(data) > LIMIT:
         return False
@@ -39,7 +43,7 @@ def valid(data):
     try:
         raw = base64.b64decode(encoded + b"=" * (-len(encoded) % 4),
                                altchars=b"-_", validate=True)
-        obj = json.loads(raw.decode("utf-8"))
+        obj = json.loads(raw.decode("utf-8"), parse_constant=invalid_constant)
         return isinstance(obj, dict) and bool(obj)
     except (ValueError, binascii.Error, RecursionError):
         return False
@@ -59,7 +63,7 @@ def consume(inbox, state, ready, boot):
     path = inbox / "jitconfig.env"
     info = path.lstat()
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
-            info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600):
         return False
     with path.open("rb") as stream:
         data = stream.read(LIMIT + 1)
@@ -68,6 +72,8 @@ def consume(inbox, state, ready, boot):
 
 
 if __name__ == "__main__":
+    if present(STATE / "claimed"):
+        sys.exit(73)  # distinct replay rejection for the systemd probe
     try:
         ok = consume(INBOX, STATE, READY, Path("/proc/sys/kernel/random/boot_id").read_bytes())
     except OSError:

@@ -1,6 +1,7 @@
 """Runs inside the isolated two-boot test overlay only."""
 from pathlib import Path
-from subprocess import run
+from subprocess import check_output, run
+import sys
 import time
 
 from gate import FIXTURE, INBOX, READY, STATE, eligible
@@ -22,9 +23,23 @@ def wait_for(predicate):
         time.sleep(0.25)
 
 
+def property_of(unit, key):
+    return check_output(["systemctl", "show", unit, "-p", key, "--value"],
+                        text=True, timeout=10).strip()
+
+
 def marker(stage):
     Path("/dev/ttyS0").write_text(f"PROBE-{stage}\n")
 
+
+if sys.argv[1:] == ["pending"]:
+    # Factory runcmd sets this marker before the first boot can complete.
+    require(Path("/run/reboot-required").exists())
+    require(not READY.exists() and not (STATE / "claimed").exists())
+    require(not eligible(INBOX, STATE, cloud=True, clock=True, network=True,
+                         watcher=True, reboot=True))
+    marker("BLOCKED")
+    sys.exit(0)
 
 check("cloud-init", "status")
 check("systemctl", "daemon-reload")
@@ -58,12 +73,19 @@ tmp.rename(final)
 wait_for(lambda: events.exists() and events.stat().st_size)
 require(not READY.exists() and not final.exists())
 require((STATE / "claimed").is_dir())
-check("systemctl", "stop", "probe.path")
+wait_for(lambda: property_of("probe-worker.service", "ActiveState") == "inactive")
+require(property_of("probe-worker.service", "Result") == "success")
+require(property_of("probe.path", "ActiveState") == "inactive")
 require(not eligible(INBOX, STATE, clock=True, **options))
-# Force a replay even though this guest cannot become ready again.
+# Simulate an accidental restart of the watcher after consumption.
+check("systemctl", "start", "probe.path")
+check("systemctl", "is-active", "--quiet", "probe.path")
 tmp.write_bytes(FIXTURE)
 tmp.chmod(0o600)
 tmp.rename(final)
-require(run(["systemctl", "start", "probe.service"], timeout=30).returncode != 0)
+wait_for(lambda: property_of("probe.service", "ActiveState") == "failed")
+require(property_of("probe.service", "ExecMainStatus") == "73")
+require(property_of("probe.path", "ActiveState") == "inactive")
+require(property_of("probe-worker.service", "ActiveState") == "inactive")
 require(events.read_text() == "consumed\n")
 marker("PASSED")
