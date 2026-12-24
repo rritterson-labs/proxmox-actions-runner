@@ -1,0 +1,33 @@
+name: Linux guest qualification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test the inert handoff
+        run: |
+          python3 -B -m unittest discover -s qualification/guest -v
+          systemd-analyze verify qualification/guest/probe.{service,path} qualification/guest/probe-worker.service
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: rritterson-labs/proxmox-image-factory
+          ref: 45a545149c7426d096f0104bfa0e1fdb568bb865
+          persist-credentials: false
+          path: factory
+      - name: Prepare disposable Ubuntu probe
+        run: |
+          python3 qualification/guest/overlay.py factory
+          bash factory/scripts/builder-apt.sh check
+          bash factory/scripts/builder-apt.sh install
+      - name: Exercise watcher on a rebooted NoCloud overlay
+        working-directory: factory
+        run: bash scripts/runner-accel.sh network

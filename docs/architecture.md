@@ -10,7 +10,7 @@ For the first dedicated Linux guest, verify that cloud-init and any required reb
 
 ## Control and ownership
 
-Adopt [actions-runner-scaleset-proxmox at 986c0de](https://github.com/JeffResc/actions-runner-scaleset-proxmox/tree/986c0deb9a412f7856656a0756461dcd8cff939f) for the first Linux pilot. Its demand listener, pools, JIT registration and reconciliation already cover the common lifecycle. Keep the upstream Linux path unchanged as a regression baseline.
+The original review covered [actions-runner-scaleset-proxmox at 986c0de](https://github.com/JeffResc/actions-runner-scaleset-proxmox/tree/986c0deb9a412f7856656a0756461dcd8cff939f) as a baseline. Its demand listener, pools, JIT registration and reconciliation already cover the common lifecycle. Keep the upstream Linux path unchanged as a regression baseline.
 
 | Component | Owns | Boundary |
 | --- | --- | --- |
@@ -26,14 +26,14 @@ Run the controller outside hypervisors and job networks. Use TLS-verified Proxmo
 ## From demand to destruction
 
 1. Resolve an approved image digest to a tested template and eligible owner node. Check quorum, storage health, capacity and generation compatibility before cloning. Reserve room for failures and cap total workers across pools.
-2. Keep a bounded number of stopped clones (warm) and booted, unregistered guests (hot). Begin with one hot Linux guest. Prefer linked clones after storage tests. Disable snapshot recycling initially.
+2. Keep a bounded number of stopped clones (warm) and booted, unregistered guests (hot). Begin with zero standbys and a one-worker allocation ceiling. Prefer linked clones after storage tests. Disable snapshot recycling initially.
 3. Apply isolation before first network access. Deny management, storage, peer and unrelated internal traffic in IPv4 and IPv6. Permit required GitHub, dependency, DNS and time services. Verify same-bridge isolation. Proxmox does not copy every firewall rule when cloning. Inspect [NIC and firewall handling](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/986c0deb9a412f7856656a0756461dcd8cff939f/internal/provisioner/provisioner.go#L585-L602) and test the effective policy.
 4. Mark ready only after bootstrap and first-boot initialization finish. Record the lease, mint the JIT configuration on demand and deliver it once. Keep secrets out of logs and VM metadata. Replenish standby capacity in the background.
 5. On completion, cancellation, timeout or failed injection, remove stale registrations and destroy the VM and owned temporary disks. Persist VMID, node, generation, registration ID, task ID and expiry. If delivery is uncertain, quarantine and destroy the guest after reconciliation. Never assign it a second job.
 
 ## Platform-specific work
 
-**Linux.** Start with QEMU guest agent (QGA) and the upstream systemd watcher. [Injection and recovery](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/986c0deb9a412f7856656a0756461dcd8cff939f/internal/provisioner/agent.go#L142-L251) use a temporary file, guest-side mv and a fixed /opt/actions-runner/jitconfig.env path. The [pool](https://github.com/JeffResc/actions-runner-scaleset-proxmox/blob/986c0deb9a412f7856656a0756461dcd8cff939f/internal/pool/manager.go#L2497-L2516) marks a VM hot after WaitReady. Measure whether the bootstrap service is ready when QGA responds.
+**Linux.** Use the [dedicated guest contract](linux-guest.md) with the [qualified controller revision](workplan.md#qualification-evidence). Require a boot-specific readiness check after QGA becomes responsive, then verify single consumption and external cleanup.
 
 **Windows.** Maintain a licensed, pre-generalization master with VirtIO, QGA, PowerShell and the runner. Patch the master and generalize a separate candidate. Wait for specialization and service readiness without interactive login. Try the QGA file and execution calls first. Provide a native service, ACL-restricted staging directory and atomic rename. Use the same location for recovery and injection. Test paths, quoting, interrupted writes, restarts and pending reboots.
 

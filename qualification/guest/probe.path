@@ -1,0 +1,5 @@
+[Unit]
+Description=Watch the disposable test inbox
+
+[Path]
+PathExists=/opt/actions-runner/jitconfig.env

@@ -2,7 +2,6 @@
 
 Temporary plan. Replace each item with links to the corresponding implementation, tests and operator documentation. Retire this file and its README link once those records cover the remaining decisions.
 
-- [ ] **Qualify upstream.** Record the [reviewed revisions](architecture.md) and licenses. Run the unmodified Linux controller against simulated APIs without live credentials. Record the requested operations for one job from demand through readiness, single-use registration and cleanup. Repeat with cancellation and failed delivery. Verify that neither path reuses a worker or leaks a registration.
 - [ ] **Isolated pool qualification.** After approval, verify allowed operations and denied access outside a disposable private pool. Check [guest readiness](architecture.md#guest-evidence-and-runner-readiness) before registering a worker. Keep all public CI on GitHub-hosted runners.
 - [ ] **Linux pilot.** Import an approved runner image, verify private networking and run one real JIT job. Exercise cancellations, duplicate notifications, delayed startup, lost controller connectivity and cleanup. Require unique disks and no cross-job marker, live registration or unaccounted VM after cleanup.
 - [ ] **Template and node recovery.** Test a failed canary, rollback, owner loss, controller restart, API timeout after successful clone and blocked cleanup with dependent clones. Confirm no duplicate jobs, no adoption of unrelated VMIDs and no promotion on unhealthy storage.
@@ -15,4 +14,6 @@ Prefer pinned upstream releases. If modifications require subtrees, keep one per
 
 ## Qualification evidence
 
-The [Linux controller review and repeatable simulation](../qualification/README.md) cover the pinned release. The [ownership and recovery results](../qualification/README.md#ownership-recovery-and-capacity-results) block live deployment. Before the isolated pool trial, verify that conflicting ownership and stale completion cannot retire another worker. Prove the allocation ceiling while a deletion is pending even on a node with spare memory. Live guest readiness and ACL enforcement still need separate checks.
+The [original qualification](../qualification/README.md) preserves upstream v0.1.5 and its blocking behaviors. The [fork at c457823](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/commit/c457823c0af6e3413a4aff2ed905e69d8c161033) passed [post-merge CI](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/actions/runs/51657349274) including ownership, stale completion and one-worker allocation through delayed deletion with spare RAM. Keep the original characterization tests separate.
+
+Use the [Linux guest requirements and inert proof](linux-guest.md) for the dedicated image and controller integration. Live guest readiness and isolation remain unqualified.

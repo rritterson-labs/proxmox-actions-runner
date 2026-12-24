@@ -1,0 +1,78 @@
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import unittest
+
+import gate
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.inbox = root / "inbox"
+        self.inbox.mkdir()
+        self.ready = root / "ready"
+        self.ready.write_bytes(b"boot")
+        self.state = root / "state"
+        self.state.mkdir()
+        self.path = self.inbox / "jitconfig.env"
+        self.options = dict(clock=True, cloud=True, network=True, watcher=True, reboot=False)
+
+    def consume(self):
+        return gate.consume(self.inbox, self.state, self.ready, b"boot")
+
+    def deliver(self, data=gate.FIXTURE):
+        self.path.write_bytes(data)
+        self.path.chmod(0o600)
+
+    def test_conditions(self):
+        self.assertTrue(gate.eligible(self.inbox, self.state, **self.options))
+        for key, value in self.options.items():
+            opts = self.options | {key: not value}
+            self.assertFalse(gate.eligible(self.inbox, self.state, **opts), key)
+        for name in ("jitconfig.env.tmp", "jitconfig.env", ".runner", ".credentials"):
+            path = self.inbox / name
+            path.touch()
+            self.assertFalse(gate.eligible(self.inbox, self.state, **self.options), name)
+            path.unlink()
+
+    def test_wire_format(self):
+        self.assertTrue(gate.valid(gate.FIXTURE))
+        for bad in (b"", gate.FIXTURE[:-1], gate.FIXTURE * 2, b"JIT_CONFIG='e30='\n",
+                    b"JIT_CONFIG='bnVsbA=='\n", b"JIT_CONFIG='W10='\n",
+                    b"JIT_CONFIG='$(id)'\n", b"x" * (gate.LIMIT + 1)):
+            self.assertFalse(gate.valid(bad))
+
+    def test_failure_spends_claim(self):
+        self.deliver(b"bad")
+        self.assertFalse(self.consume())
+        self.deliver()
+        self.ready.write_bytes(b"boot")
+        self.assertFalse(self.consume())
+
+    def test_non_fixture(self):
+        self.deliver(b"JIT_CONFIG='eyJhIjoxfQ=='\n")
+        self.assertFalse(self.consume())
+
+    def test_stale_boot(self):
+        self.deliver()
+        self.ready.write_bytes(b"other")
+        self.assertFalse(self.consume())
+
+    def test_link(self):
+        self.path.symlink_to(self.ready)
+        self.assertFalse(self.consume())
+
+    def test_permissions(self):
+        self.deliver()
+        self.path.chmod(0o644)
+        self.assertFalse(self.consume())
+
+    def test_concurrent_delivery(self):
+        self.deliver()
+        with ThreadPoolExecutor(8) as pool:
+            self.assertEqual(sum(pool.map(lambda _: self.consume(), range(32))), 1)
+        self.assertFalse(self.path.exists())
+        self.assertFalse(gate.eligible(self.inbox, self.state, **self.options))
