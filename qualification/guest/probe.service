@@ -1,0 +1,11 @@
+[Unit]
+Description=Claim the inert fixture once
+OnSuccess=probe-worker.service
+
+[Service]
+Type=oneshot
+# Disarm on every activation, including failed and replayed deliveries.
+ExecStartPre=/usr/bin/systemctl --no-block stop probe.path
+ExecStart=/usr/bin/python3 -B /usr/local/lib/runner-probe/gate.py
+Restart=no
+UMask=0077

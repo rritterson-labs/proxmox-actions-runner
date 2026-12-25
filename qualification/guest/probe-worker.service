@@ -1,0 +1,13 @@
+[Unit]
+Description=Record a restricted test invocation
+
+[Service]
+Type=oneshot
+User=runner
+Group=runner
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/probe-results
+ExecStart=/bin/sh -ec 'test "$(id -u)" != 0 && test ! -r /opt/actions-runner && test ! -w /var/lib/runner-probe && echo consumed >> /var/lib/probe-results/events'
