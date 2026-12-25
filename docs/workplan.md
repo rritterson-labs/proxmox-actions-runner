@@ -12,6 +12,14 @@ Temporary plan. Replace each item with links to the corresponding implementation
 
 Prefer pinned upstream releases. If modifications require subtrees, keep one per project and record source SHA, tree digest, license and local diff. Verify the macOS installer against a separate checkout of its approved commit because its [installer](https://github.com/rritterson/osx-proxmox-next/blob/b5509bf9334fdc8ed3e3724932fd1477fd69dd24/install.sh) verifies Git HEAD and archives the tree. A parent repository commit does not identify the original release.
 
+## Linux pilot baseline and timeout tuning
+
+Use the agreed [controller pilot design](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/blob/a27d46535bc506103a5fa2b707f6e94a50b48e5d/docs/linux-readiness.md) with one persistent controller, one disposable linked clone on local thin storage, no standbys and no recycling. Use dedicated writable snippet storage. Verify the Proxmox authorization boundary independently of the VMID range before live assignments.
+
+During inert qualification and the subsequent single-job pilot, record elapsed times and timeout failures for clone creation, startup through any reboot, readiness rechecks, registration, shutdown and confirmed deletion. Start with the controller's 90-second startup deadline and 30-second deadline per recheck. Record polling intervals separately.
+
+Investigate each timeout before adjusting it. When healthy runs need more time, record the old and new values and the measurements behind the change. Repeat the affected normal and failure cases to verify that stalled workers still retire, credentials are never replayed and replacement waits for confirmed deletion.
+
 ## Qualification evidence
 
 The [original qualification](../qualification/README.md) preserves upstream v0.1.5 and its blocking behaviors. The [fork at c457823](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/commit/c457823c0af6e3413a4aff2ed905e69d8c161033) passed [post-merge CI](https://github.com/rritterson-labs/actions-runner-scaleset-proxmox/actions/runs/51657349274) including ownership, stale completion and one-worker allocation through delayed deletion with spare RAM. Keep the original characterization tests separate.
