@@ -30,7 +30,8 @@ Adopt the portable Ubuntu build report conventions for profile, run, stage, timi
 
 1. Read CurrentEL safely before level-specific operations. Report the architected timer frequency, CPU feature capabilities including 16 KiB translation granules, memory descriptors, available ACPI or device tree, interrupt controller and serial device. Treat missing data as unknown. Derive addresses from validated firmware data. Do not transplant physical board addresses.
 2. Create matched fixtures varying one capability at a time. Compare EL1 and EL2 exposure, GICv2 and GICv3 and one versus four vCPUs where supported. Use the Pectin CPU tests and Malum interrupt tests as references for bounded serial assertions. Make unsupported combinations explicit in the report.
-3. Add a second payload or tiny Linux guest to test interrupts, timer progression, secondary CPU startup, shutdown and reboot. The host supervisor must observe an actual reset and a second challenge response. Never treat a prompt, a screenshot or EFI success alone as a completed boot.
+3. For each loader path requiring EL2, add a separate synthetic, media-free round trip from EL2 to EL1 and back to EL2 through an expected exception. Verify response, resumed execution and timeout handling. Record unsupported if EL2 is absent and fail if the transition hangs or the return state is wrong. A firmware register reading or ordinary Linux boot cannot establish this capability.
+4. Add a second payload or tiny Linux guest to test interrupts, timer progression, secondary CPU startup, shutdown and reboot. The host supervisor must observe a guest-initiated reset and a second challenge response. Never treat a prompt, a screenshot or EFI success alone as a completed boot.
 
 **Pass** when the hosted baseline repeats three cold starts and one reboot with distinct boot evidence, a missing feature produces an attributable incompatibility, and a deliberately stalled fixture is reaped with no residual emulator. The result qualifies only the hosted emulator. The real target must be measured later.
 
@@ -53,7 +54,7 @@ Run the same ARM-1 inventory and ARM-2 disk proof inside a top-level PiMox-manag
 
 | Observation | Next development decision |
 |---|---|
-| KVM exposes the needed level, devices and reboot behavior | Freeze a versioned PiMox machine profile. Repeat the open guest tests on that profile |
+| KVM passes the required privilege round trip, devices and guest reboot tests | Freeze a versioned PiMox machine profile. Repeat the open guest tests on that profile |
 | Guest only sees EL1 | Mark current EL2-dependent loaders incompatible. Keep the ordinary Linux builder path. Benchmark a separately labeled TCG experiment if supported. Scope an EL1-compatible payload only if it can function without privileged traps. Otherwise move execution to an eligible compatible host |
 | Firmware describes different devices | Extend the inventory parser and target validator, then implement a separate virtual-board backend for the observed interface. Test a minimal device at a time |
 | Storage works but guest network support is unknown | Develop a VirtIO network test against an isolated fixture endpoint before selecting a guest driver. Do not enable production networking or rely on passthrough |
@@ -76,4 +77,4 @@ When macOS image iteration begins, first prove the separate autonomous repair lo
 
 ## Recommended first pull request after this review
 
-Implement ARM-0 and the single-vCPU ARM-1 baseline only. Deliver a fixture parser, inventory-only payload, hosted no-network boot job, timeout and stale-result tests, and a downloadable sanitized machine report. The first answer should be which virtual hardware the payload actually observed and whether it survived a reboot. Defer a fork, an installer port and any live deployment until those measurements justify them.
+Implement ARM-0 and the single-vCPU ARM-1 baseline only. Deliver a fixture parser, inventory-only payload, hosted no-network boot job, timeout and stale-result tests, and a downloadable sanitized machine report. Report which virtual hardware the payload actually observed. Trigger a firmware restart through the QEMU Machine Protocol (QMP) and require a fresh challenge response. Reserve guest-initiated reboot and exception-level transition tests for the next ARM-1 patch. Defer a fork, an installer port and any live deployment until those measurements justify them.
