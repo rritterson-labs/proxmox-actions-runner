@@ -13,6 +13,18 @@ STOCK = ("StandaloneJobLifecycle|JITInjectPersistentFailureDestroysVM|"
          "FirewallAppliedToEveryClone|SingleVMStateTransitionSequence")
 
 
+OVERLAY = {
+    "fakegithub/events.go": "internal/testutil/fakegithub/qualification.go",
+    "lifecycle_test.go": "test/e2e/qualification_test.go",
+    "recovery_test.go": "test/e2e/recovery_test.go",
+}
+
+
+def install_tests(src):
+    for source, target in OVERLAY.items():
+        shutil.copyfile(HERE / source, src / target)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("Usage: python3 qualification/run.py PATH_TO_UPSTREAM_CHECKOUT")
@@ -44,9 +56,7 @@ def main():
         subprocess.run(["sha256sum", "controller"], cwd=root, check=True)
         tests = ["test", "-mod=readonly", "-count=1", "-tags=e2e", "-timeout=5m"]
         go(*tests, "-run", f"^TestE2E_({STOCK})$", "./test/e2e")
-        shutil.copyfile(HERE / "fakegithub/events.go", src / "internal/testutil/fakegithub/qualification.go")
-        shutil.copyfile(HERE / "lifecycle_test.go", src / "test/e2e/qualification_test.go")
-        shutil.copyfile(HERE / "recovery_test.go", src / "test/e2e/recovery_test.go")
+        install_tests(src)
         go(*tests, "-run", "^Test(LinuxQualification|Qualification.*|MintBinding|CloneMode)$",
            "-v", "./test/e2e")
         print("Simulation complete. Live pilot BLOCKED on v0.1.5: ownership collisions "

@@ -1,0 +1,68 @@
+name: CodeQL Go qualification
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CODEQL_EXTRACTOR_GO_OPTION_EXTRACT_TESTS: 'true'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Read the qualification baseline
+        id: baseline
+        run: python3 -c 'from qualification.run import REVISION; print("revision=" + REVISION)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: JeffResc/actions-runner-scaleset-proxmox
+          ref: ${{ steps.baseline.outputs.revision }}
+          persist-credentials: false
+          path: controller
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - name: Prepare pinned controller dependencies
+        working-directory: controller
+        run: |
+          go mod download
+          go mod verify
+      - name: Install the qualification overlays
+        run: python3 -c 'from pathlib import Path; from qualification.run import install_tests; install_tests(Path("controller"))'
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: go
+          build-mode: manual
+          db-location: ${{ runner.temp }}/codeql-db
+      - name: Compile the tagged test binary without executing it
+        working-directory: controller
+        env:
+          GOPROXY: 'off'
+        run: go test -c -mod=readonly -tags=e2e -o "$RUNNER_TEMP/qualification.test" ./test/e2e
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          # GitHub default setup owns code scanning uploads for this repo.
+          upload: never
+          upload-database: false
+          output: ${{ runner.temp }}/results
+      - name: Check extraction and report findings
+        run: python3 qualification/check_codeql.py "$RUNNER_TEMP/codeql-db/go/src.zip" "$RUNNER_TEMP/results/go.sarif"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: codeql-go
+          path: ${{ runner.temp }}/results/go.sarif
+          if-no-files-found: error
+          retention-days: 14
