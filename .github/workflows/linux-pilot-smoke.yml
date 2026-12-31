@@ -1,0 +1,27 @@
+name: Linux pilot smoke test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: linux-pilot-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.repository == 'rritterson-labs/proxmox-actions-runner' && github.ref == 'refs/heads/main'
+    runs-on: linux-pilot
+    timeout-minutes: 5
+    steps:
+      - name: Verify the disposable Linux worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -un)" = runner
+          test "$(id -u)" -ne 0
+          printf 'Pilot smoke passed on %s %s as an unprivileged worker.\n' "$RUNNER_OS" "$RUNNER_ARCH"
