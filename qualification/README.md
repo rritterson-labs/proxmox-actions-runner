@@ -103,3 +103,17 @@ GOPROXY=off GOWORK=off GOTOOLCHAIN=local go test -mod=readonly -count=1 -v \
   -run 'Test(Destroy_OnRunnerOrphaned|Destroy_ProvFailure|Clone_FirewallFailure|Start_FirewallFailure|WaitReady_|ListOwnedVMs_StillWarns|HandleDesiredRunnerCount_PartialProvisionFailure|HandleJobCompleted_DuplicateDelivery|HandleJobCompleted_BeforeJobStarted)' \
   ./internal/pool ./internal/provisioner ./internal/scaler
 ```
+
+## CodeQL coverage
+
+GitHub default setup scans Python and Actions. The [Go check](../.github/workflows/codeql-go.yml)
+uses a GitHub-hosted runner to compile the tagged test binary without running it.
+It shares the upstream revision and file mapping with `run.py`. When adding Go
+overlays, include them in `OVERLAY` so the check also verifies their contents
+in the CodeQL source archive.
+
+The check fails on findings anywhere in the analyzed build, including upstream code.
+Download the `codeql-go` SARIF artifact from the Actions run within 14 days.
+Map paths under `controller/` back to local files using `OVERLAY`.
+[GitHub blocks separate CodeQL uploads while default setup is enabled](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/troubleshoot-sarif-uploads/default-setup-enabled),
+so Go results appear in this check and artifact only.
