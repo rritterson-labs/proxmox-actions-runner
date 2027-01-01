@@ -10,14 +10,14 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Test the inert handoff
         run: |
           python3 -B -m unittest discover -s qualification/guest -v
           systemd-analyze verify qualification/guest/probe.{service,path} qualification/guest/probe-worker.service
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: rritterson-labs/proxmox-image-factory
           ref: 45a545149c7426d096f0104bfa0e1fdb568bb865
